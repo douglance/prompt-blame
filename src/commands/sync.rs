@@ -7,10 +7,15 @@ use crate::db::{queries, Db};
 use crate::utils::hash;
 
 #[derive(clap::Args, Debug)]
+#[command(
+    about = "Re-map tracked lines after file changes",
+    long_about = "Matches stored line hashes against current file contents to update line numbers or remove stale mappings.",
+    after_help = "Examples:\n  prompt-blame sync src/auth.rs\n  prompt-blame sync --all"
+)]
 pub struct SyncArgs {
-    #[arg(value_name = "FILE")]
+    #[arg(value_name = "FILE", help = "File to sync (relative to repo root)")]
     pub file: Option<PathBuf>,
-    #[arg(long)]
+    #[arg(long, help = "Sync all tracked files", conflicts_with = "file")]
     pub all: bool,
 }
 

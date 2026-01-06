@@ -2,12 +2,19 @@
 name = "prompt-blame"
 version = "0.1.0"
 edition = "2024"
+description = "Track which prompts created or modified code lines"
+readme = "README.md"
+repository = "https://github.com/douglance/prompt-blame"
+categories = ["command-line-utilities", "development-tools"]
+keywords = ["ai", "cli", "traceability", "sqlite", "codegen"]
+license = "MIT"
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 rusqlite = { version = "0.31", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+ron = "0.8"
 uuid = { version = "1", features = ["v4"] }
 sha2 = "0.10"
 chrono = "0.4"

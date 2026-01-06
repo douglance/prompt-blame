@@ -4,14 +4,21 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::config::DEFAULT_CONFIG_RON;
 use crate::db::Db;
 
 #[derive(clap::Args, Debug)]
+#[command(
+    about = "Initialize prompt-blame for the current repo",
+    long_about = "Creates the .prompt-blame/ database directory, runs migrations, and ensures .prompt-blame/ is globally gitignored.",
+    after_help = "Example:\n  prompt-blame init"
+)]
 pub struct InitArgs {}
 
 pub fn run(_args: &InitArgs) -> Result<()> {
     let db = Db::open()?;
     ensure_global_gitignore()?;
+    ensure_config_file(db.root())?;
     println!("Initialized prompt-blame at {}", db.path().display());
     Ok(())
 }
@@ -19,6 +26,16 @@ pub fn run(_args: &InitArgs) -> Result<()> {
 fn ensure_global_gitignore() -> Result<()> {
     let path = resolve_excludes_file()?;
     ensure_gitignore_entry(&path, ".prompt-blame/")?;
+    Ok(())
+}
+
+fn ensure_config_file(root: &Path) -> Result<()> {
+    let path = crate::config::Config::path(root);
+    if path.exists() {
+        return Ok(());
+    }
+    fs::write(&path, DEFAULT_CONFIG_RON)
+        .with_context(|| format!("failed to write {}", path.display()))?;
     Ok(())
 }
 

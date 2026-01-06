@@ -5,10 +5,20 @@ use serde_json::{json, Value};
 use crate::db::Db;
 
 #[derive(clap::Args, Debug)]
+#[command(
+    about = "Run raw SQL against the prompt database",
+    long_about = "Executes raw SQL against the prompt-blame SQLite database. SELECT/PRAGMA/WITH queries return rows; other statements run as a batch.",
+    after_help = "Examples:\n  prompt-blame sql \"SELECT * FROM prompts\"\n  prompt-blame sql --format json \"SELECT file_path, COUNT(*) as lines FROM line_mappings GROUP BY file_path\"\n  prompt-blame sql \"DELETE FROM line_mappings WHERE file_path LIKE 'test/%'\""
+)]
 pub struct SqlArgs {
-    #[arg(value_name = "SQL")]
+    #[arg(value_name = "SQL", help = "SQL statement to execute")]
     pub query: String,
-    #[arg(long, default_value = "text")]
+    #[arg(
+        long,
+        default_value = "text",
+        value_parser = ["text", "json"],
+        help = "Output format for query results"
+    )]
     pub format: String,
 }
 

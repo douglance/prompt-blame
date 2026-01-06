@@ -6,36 +6,70 @@ use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use uuid::Uuid;
 
+use crate::config::Config;
 use crate::db::{queries, Db};
 use crate::models::line_mapping::LineMapping;
 use crate::models::prompt::Prompt;
 use crate::utils::{git, hash, parse};
 
 #[derive(clap::Args, Debug)]
+#[command(
+    about = "Record a prompt and the lines it affected",
+    long_about = "Stores a prompt and associates it with specific line numbers in one or more files.",
+    after_help = "Examples:\n  prompt-blame record --prompt \"Add auth\" --file src/auth.rs --lines 10-25\n  echo '{\"prompt\":\"Add auth\",\"files\":{\"src/auth.rs\":[10,11,12]}}' | prompt-blame record --stdin"
+)]
 pub struct RecordArgs {
-    #[arg(long)]
+    #[arg(
+        long,
+        value_name = "TEXT",
+        help = "Prompt text to record",
+        required_unless_present = "stdin",
+        conflicts_with = "stdin"
+    )]
     pub prompt: Option<String>,
-    #[arg(long)]
+    #[arg(
+        long,
+        value_name = "FILE",
+        help = "File containing the affected lines",
+        required_unless_present = "stdin",
+        conflicts_with = "stdin"
+    )]
     pub file: Option<PathBuf>,
-    #[arg(long)]
+    #[arg(
+        long,
+        value_name = "SPEC",
+        help = "Line numbers or ranges (e.g. 1-3,8)",
+        required_unless_present = "stdin",
+        conflicts_with = "stdin"
+    )]
     pub lines: Option<String>,
-    #[arg(long)]
+    #[arg(long, value_name = "ID", help = "Optional session id for the prompt")]
     pub session: Option<String>,
-    #[arg(long)]
+    #[arg(
+        long,
+        value_name = "HASH",
+        help = "Optional git commit hash (defaults to HEAD)"
+    )]
     pub commit: Option<String>,
-    #[arg(long)]
+    #[arg(
+        long,
+        help = "Read a JSON payload from stdin",
+        long_help = "Read prompt + file/line mappings from stdin JSON.\nExample:\n  echo '{\"prompt\":\"Add auth\",\"session\":\"abc\",\"files\":{\"src/auth.rs\":[10,11,12]}}' | prompt-blame record --stdin",
+        conflicts_with_all = ["prompt", "file", "lines"]
+    )]
     pub stdin: bool,
 }
 
 pub fn run(args: &RecordArgs) -> Result<()> {
     let db = Db::open()?;
+    let config = Config::load(db.root())?;
     let input = if args.stdin {
         read_stdin_input()?
     } else {
         build_input_from_args(args)?
     };
 
-    record_prompt(&db, input)?;
+    record_prompt(&db, &config, input)?;
     Ok(())
 }
 
@@ -152,11 +186,11 @@ fn parse_lines_value(value: &Value) -> Result<Vec<i64>> {
     }
 }
 
-fn record_prompt(db: &Db, input: RecordInput) -> Result<()> {
+fn record_prompt(db: &Db, config: &Config, input: RecordInput) -> Result<()> {
     let commit_hash = input.commit_hash.or_else(git::current_commit);
     let timestamp = Utc::now().timestamp_millis();
     let prompt_id = Uuid::new_v4().to_string();
-    let summary = summarize_prompt(&input.prompt);
+    let summary = summarize_prompt(&input.prompt, config.prompt_summary_length);
 
     let prompt = Prompt {
         id: prompt_id.clone(),
@@ -248,8 +282,8 @@ fn clean_path(path: &Path) -> PathBuf {
     cleaned
 }
 
-fn summarize_prompt(prompt: &str) -> String {
-    prompt.chars().take(100).collect()
+fn summarize_prompt(prompt: &str, max_len: usize) -> String {
+    prompt.chars().take(max_len).collect()
 }
 
 fn dedupe_lines(lines: &[i64]) -> Vec<i64> {

@@ -4,25 +4,55 @@ use rusqlite::params;
 use serde::Serialize;
 use std::path::{Component, Path, PathBuf};
 
+use crate::config::Config;
 use crate::db::Db;
 use crate::utils::parse;
 
 #[derive(clap::Args, Debug)]
+#[command(
+    about = "Look up the prompt(s) responsible for a line",
+    long_about = "Queries stored prompt mappings for one or more lines in a file.",
+    after_help = "Examples:\n  prompt-blame query src/auth.rs:42\n  prompt-blame query src/auth.rs:40-50\n  prompt-blame query --verbose src/auth.rs:42\n  prompt-blame query --format json src/auth.rs:40-50"
+)]
 pub struct QueryArgs {
-    #[arg(value_name = "FILE:LINE")]
+    #[arg(
+        value_name = "FILE:LINE",
+        help = "File path plus line or range (e.g. src/lib.rs:10 or src/lib.rs:10-12)"
+    )]
     pub target: String,
-    #[arg(long, default_value = "text")]
+    #[arg(
+        long,
+        default_value = "text",
+        value_parser = ["text", "json"],
+        help = "Output format"
+    )]
     pub format: String,
+    #[arg(
+        long,
+        help = "Show the full prompt content (no truncation)"
+    )]
+    pub verbose: bool,
 }
 
 pub fn run(args: &QueryArgs) -> Result<()> {
     let db = Db::open()?;
+    let config = Config::load(db.root())?;
     let (file_raw, lines) = split_target(&args.target)?;
     let file_path = normalize_query_path(db.root(), &file_raw);
+    let preview_len = if args.verbose {
+        None
+    } else if lines.len() == 1 {
+        Some(config.query_single_line_preview_length)
+    } else {
+        Some(config.query_multi_line_preview_length)
+    };
 
     let mut results = Vec::new();
     for line_number in lines {
-        let prompt = fetch_prompt_for_line(db.conn(), &file_path, line_number)?;
+        let mut prompt = fetch_prompt_for_line(db.conn(), &file_path, line_number)?;
+        if let Some(info) = prompt.as_mut() {
+            apply_preview(info, preview_len);
+        }
         results.push(QueryResult {
             file_path: file_path.clone(),
             line_number,
@@ -122,17 +152,17 @@ fn print_text_result(result: &QueryResult) {
     match &result.prompt {
         Some(prompt) => {
             let timestamp = format_timestamp(prompt.timestamp);
+            println!(
+                "{}:{} -> ({}) [id {}]",
+                result.file_path, result.line_number, timestamp, prompt.id
+            );
             if let Some(session) = &prompt.session_id {
-                println!(
-                    "{}:{} -> {} ({}) [session {}]",
-                    result.file_path, result.line_number, prompt.summary, timestamp, session
-                );
-            } else {
-                println!(
-                    "{}:{} -> {} ({})",
-                    result.file_path, result.line_number, prompt.summary, timestamp
-                );
+                println!("session: {}", session);
             }
+            if let Some(commit) = &prompt.commit_hash {
+                println!("commit: {}", commit);
+            }
+            println!("prompt: {}", prompt.content);
         }
         None => {
             println!(
@@ -149,4 +179,21 @@ fn format_timestamp(timestamp: i64) -> String {
     } else {
         timestamp.to_string()
     }
+}
+
+fn apply_preview(prompt: &mut PromptInfo, preview_len: Option<usize>) {
+    if let Some(limit) = preview_len {
+        prompt.content = truncate_chars(&prompt.content, limit);
+    }
+}
+
+fn truncate_chars(value: &str, limit: usize) -> String {
+    if limit == 0 {
+        return String::new();
+    }
+    let mut out = String::new();
+    for ch in value.chars().take(limit) {
+        out.push(ch);
+    }
+    out
 }
